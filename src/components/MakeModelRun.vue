@@ -14,6 +14,11 @@
         </v-btn>
       </v-col>
     </v-row>
+    <v-row v-if="$store.getters.has_multiple_calibration_sets">
+      <v-col>
+        <CalibrationSetSelect></CalibrationSetSelect>
+      </v-col>
+    </v-row>
     <v-card>
 <!--      <v-col class="text-right">-->
 <!--        <v-btn-->
@@ -379,9 +384,11 @@ import {color} from "chart.js/helpers";
 import Papa from 'papaparse';
 import SimpleTooltip from "./SimpleTooltip.vue";
 import FileUploader from "./FileUploader.vue";
+import CalibrationSetSelect from "./CalibrationSetSelect.vue";
 
 export default defineComponent({
   components: {
+    CalibrationSetSelect,
     SimpleTooltip,
     NotificationSnackbar,
     RegionCard,
@@ -1100,7 +1107,7 @@ export default defineComponent({
                         "description": ${JSON.stringify(description)},
                         "ready": true,
                         "organization": ${this.$store.getters.current_model_area.organization_id},
-                        "calibration_set": ${this.$store.getters.current_model_area.calibration_data[0].id},
+                        "calibration_set": ${this.$store.getters.current_model_area.selected_calibration_set_id},
                         "rainfall_set": ${JSON.stringify(rainfall_set_id)},
                         "region_modifications": ${JSON.stringify(scaled_down_regions)},
                         "crop_modifications": ${JSON.stringify(scaled_down_crops)},

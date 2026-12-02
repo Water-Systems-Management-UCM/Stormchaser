@@ -44,7 +44,9 @@ export const getDefaultModelAreaState = () => {
 
         model_runs: {},
         model_defaults: {},
-        base_model_run: {},
+        base_model_run: {},  // the base run for the selected calibration set
+        base_model_runs: {},  // base runs keyed by calibration set id - an area can have one calibration set per reference year
+        selected_calibration_set_id: null,  // the calibration set (reference year) new runs use and base comparisons come from
         base_case_results_id: 0,  // for when the base case has multiple result sets - stores the index of the result set to use
 
         map_center_latitude: 0,
@@ -105,6 +107,46 @@ export const getDefaultState = () => {
         terms: terms,
     };
 };
+const set_price_yield_corrections = (model_area) => {
+    // set the model area's price/yield correction lookup from its selected calibration set
+    /* {default: 0.95,  // encompasses all values - we won't be able to adjust the all crops card very far without creating region cards
+            1 { default: 0.91, // keyed by crop ids, with a default value for that crop that encompasses all regions
+                      1: 0.90,  // keyed by region ids
+                      2: 0.84
+                     }
+          }
+      */
+    let calibration_set = model_area.calibration_data.find(item => item.id === model_area.selected_calibration_set_id) || model_area.calibration_data[0];
+    let calibration_data = calibration_set ? calibration_set.calibration_set : [];
+    let price_yield_correction_data = {default: 0}
+    // let's only go through this once; we'll loop through and first assign to an array of values for the default
+    // item and the specific crop while also assigning to each specific crop/region combo.
+    calibration_data.forEach(function (item) {
+        let value = parseFloat(item.price_yield_correction_factor)  // can come through as a string
+
+        price_yield_correction_data.default = Math.max(price_yield_correction_data.default, value)  // keep either the old or the new item, depending which is larger
+
+        if (item.crop in price_yield_correction_data) {  // if we've seen the crop before, push to the array
+            // we want to store the highest value for the crop in any region as its default
+
+            if (model_area.preferences.enforce_price_yield_constraints === true) {
+                price_yield_correction_data[item.crop].default = Math.max(price_yield_correction_data[item.crop].default, value)
+            } else {
+                price_yield_correction_data[item.crop].default = 0  // this is just a fast way to disable the check - it'll never end up below zero, so everything is always fine
+                                                                    // if we ever use this outside of debugging, then we should check the preference when making model runs to
+                                                                    // improve performance
+            }
+
+            price_yield_correction_data[item.crop].crop_id = item.crop  // set the ID internally so we can do things like filter the parent object on values
+        } else {
+            price_yield_correction_data[item.crop] = {default: value}  // otherwise, create the object and array for the crop
+        }
+        price_yield_correction_data[item.crop][item.region] = value // and set the crop/region value in all cases after checking the crop exists
+    })
+
+    model_area.price_yield_corrections = price_yield_correction_data;
+};
+
 const store =  createStore({
     state: getDefaultState(),
     getters: {
@@ -127,6 +169,27 @@ const store =  createStore({
         current_model_area: state => {
             // state.model_areas[payload.area_id].model_runs
             return state.model_areas[state.model_area_id];
+        },
+        has_multiple_calibration_sets: (state, getters) => {
+            return (getters.current_model_area?.calibration_data?.length ?? 0) > 1;
+        },
+        calibration_set_label: (state, getters) => (id) => {
+            // name if it has one, otherwise its years - used for the reference year selector and run labels
+            const calibration_set = getters.current_model_area?.calibration_data?.find(item => item.id === id);
+            if (!calibration_set) {
+                return "";
+            }
+            return calibration_set.name || calibration_set.years || `Calibration ${calibration_set.id}`;
+        },
+        model_run_label: (state, getters) => (model_run) => {
+            // adds the reference year to run names when the area has more than one, so runs from different years can be told apart
+            if (!model_run) {
+                return "";
+            }
+            if (!getters.has_multiple_calibration_sets || model_run.is_base) {  // base runs already carry the year in their names
+                return model_run.name;
+            }
+            return `${model_run.name} (${getters.calibration_set_label(model_run.calibration_set)})`;
         },
         net_revenue_enabled: (state, getters) => {
             return getters.current_model_area.preferences.include_net_revenue && getters.user_settings("show_net_revenues")
@@ -264,44 +327,27 @@ const store =  createStore({
                 state.model_areas[payload.area_id].multipliers[multiplier.region][multiplier.crop] = multiplier
             })
 
-            // once we set the model area up in a basic form, set its price/yield correction lookup
-            /* {default: 0.95,  // encompasses all values - we won't be able to adjust the all crops card very far without creating region cards
-                    1 { default: 0.91, // keyed by crop ids, with a default value for that crop that encompasses all regions
-                              1: 0.90,  // keyed by region ids
-                              2: 0.84
-                             }
-                  }
-              */
-            let calibration_data = (state.model_areas[payload.area_id].calibration_data[0].calibration_set);
-            let price_yield_correction_data = {default: 0}
-            // let's only go through this once; we'll loop through and first assign to an array of values for the default
-            // item and the specific crop while also assigning to each specific crop/region combo.
-            calibration_data.forEach(function (item) {
-                let value = parseFloat(item.price_yield_correction_factor)  // can come through as a string
-
-                price_yield_correction_data.default = Math.max(price_yield_correction_data.default, value)  // keep either the old or the new item, depending which is larger
-
-                if (item.crop in price_yield_correction_data) {  // if we've seen the crop before, push to the array
-                    // we want to store the highest value for the crop in any region as its default
-
-                    if (payload.getters.current_model_area.preferences.enforce_price_yield_constraints === true) {
-                        price_yield_correction_data[item.crop].default = Math.max(price_yield_correction_data[item.crop].default, value)
-                    } else {
-                        price_yield_correction_data[item.crop].default = 0  // this is just a fast way to disable the check - it'll never end up below zero, so everything is always fine
-                                                                            // if we ever use this outside of debugging, then we should check the preference when making model runs to
-                                                                            // improve performance
-                    }
-
-                    price_yield_correction_data[item.crop].crop_id = item.crop  // set the ID internally so we can do things like filter the parent object on values
-                } else {
-                    price_yield_correction_data[item.crop] = {default: value}  // otherwise, create the object and array for the crop
-                }
-                price_yield_correction_data[item.crop][item.region] = value // and set the crop/region value in all cases after checking the crop exists
-            })
-
-            // Vue.set(state.model_areas[payload.area_id], "price_yield_corrections", price_yield_correction_data)
-            state.model_areas[payload.area_id].price_yield_corrections = price_yield_correction_data;
-
+            // keep the selected calibration set if the area still has it (e.g. on a reload), otherwise use the first one
+            let model_area = state.model_areas[payload.area_id];
+            if (!model_area.calibration_data.some(item => item.id === model_area.selected_calibration_set_id)) {
+                model_area.selected_calibration_set_id = model_area.calibration_data[0]?.id ?? null;
+            }
+            set_price_yield_corrections(model_area);
+            // model runs can finish loading before the area does - if they did, point the base run at the selected set
+            if (model_area.selected_calibration_set_id in model_area.base_model_runs) {
+                model_area.base_model_run = model_area.base_model_runs[model_area.selected_calibration_set_id];
+            }
+        },
+        set_selected_calibration_set(state, payload) {
+            let model_area = state.model_areas[payload.area_id];
+            model_area.selected_calibration_set_id = payload.calibration_set_id;
+            set_price_yield_corrections(model_area);
+            if (payload.calibration_set_id in model_area.base_model_runs) {
+                model_area.base_model_run = model_area.base_model_runs[payload.calibration_set_id];
+            }
+        },
+        set_base_model_runs(state, payload) {
+            state.model_areas[payload.area_id].base_model_runs = payload.base_model_runs;
         },
         set_base_model_run(state, payload) {
             // Vue.set(state.model_areas[payload.area_id], "base_model_run", payload.model_run);
@@ -383,15 +429,12 @@ const store =  createStore({
         set_model_runs: function (context, data) {
             // sets defaults for the application for each model_runs
             let model_runs_by_id = {};
+            let base_model_runs = {};  // one base run per calibration set (reference year)
             // .results is because it comes back from the server as an array keyed as "results" in the object
             data.model_runs.forEach(function (model_run) {
                 model_runs_by_id[model_run.id] = model_run;
-                if (model_run.is_base === true) {  // if we find the base model run
-                    context.commit("set_base_model_run", {
-                        area_id: data.area_id,
-                        model_run: model_run
-                    });  // then set it
-                    context.dispatch("update_model_run", model_run.id);  // force a detail view load of this model run so we get base results
+                if (model_run.is_base === true && !(model_run.calibration_set in base_model_runs)) {
+                    base_model_runs[model_run.calibration_set] = model_run;
                 }
             });
 
@@ -399,6 +442,37 @@ const store =  createStore({
                 area_id: data.area_id,
                 model_runs: model_runs_by_id
             });
+            context.commit("set_base_model_runs", {
+                area_id: data.area_id,
+                base_model_runs: base_model_runs
+            });
+
+            // use the base run for the selected calibration set - fall back to any base run so areas
+            // whose base run isn't tied to their first calibration set keep working
+            let model_area = context.state.model_areas[data.area_id];
+            let base_model_run = base_model_runs[model_area.selected_calibration_set_id] || Object.values(base_model_runs)[0];
+            if (base_model_run) {
+                context.commit("set_base_model_run", {
+                    area_id: data.area_id,
+                    model_run: base_model_run
+                });
+                context.dispatch("update_model_run", base_model_run.id);  // force a detail view load of this model run so we get base results
+            }
+        },
+        select_calibration_set: async function (context, calibration_set_id) {
+            // switches the reference year: new runs use this calibration set and base case comparisons use its base run
+            let model_area = context.getters.current_model_area;
+            if (!model_area || calibration_set_id === null || calibration_set_id === undefined || calibration_set_id === model_area.selected_calibration_set_id) {
+                return;
+            }
+            context.commit("set_selected_calibration_set", {
+                area_id: model_area.id,
+                calibration_set_id: calibration_set_id
+            });
+            let base_model_run = model_area.base_model_runs[calibration_set_id];
+            if (base_model_run) {
+                await context.dispatch("get_model_run_with_results", base_model_run.id);  // make sure its results are loaded before anything compares against it
+            }
         },
         fetch_all_model_runs: function (context) {
             /* fetches all model runs a user has access to, regardless of which model area it's in (not really what we want anymore) */

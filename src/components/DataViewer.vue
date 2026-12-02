@@ -48,7 +48,7 @@
                         :items="comparison_options"
                         label="Comparison Runs"
                         item-value="id"
-                        item-title="name"
+                        :item-title="model_run => $store.getters.model_run_label(model_run)"
                         return-object
                         persistent-hint
                         multiple
@@ -72,7 +72,7 @@
                         :items="comparison_options"
                         label="Normalize To Model Run"
                         item-value="id"
-                        item-title="name"
+                        :item-title="model_run => $store.getters.model_run_label(model_run)"
                         return-object
                         persistent-hint
                         clearable

@@ -54,10 +54,15 @@
               </v-select>
             </v-col>
           </v-row>
+          <v-row v-if="$store.getters.has_multiple_calibration_sets">
+            <v-col>
+              <CalibrationSetSelect></CalibrationSetSelect>
+            </v-col>
+          </v-row>
           <v-stepper>
             <v-stepper-window>
               <v-data-table
-                  :headers="headers"
+                  :headers="table_headers"
                   item-key="name"
                   v-model="selected"
                   :items="model_runs"
@@ -79,6 +84,7 @@
                       />
                     </td>
                     <td @click="view_model_run(item)">{{ item.name }}</td>
+                    <td @click="view_model_run(item)" v-if="$store.getters.has_multiple_calibration_sets">{{ $store.getters.calibration_set_label(item.calibration_set) }}</td>
                     <td @click="view_model_run(item)">{{ item.description ? item.description : "-" }}</td>
                     <td @click="view_model_run(item)">{{ item.region_modifications.length }}</td>
                     <td @click="view_model_run(item)">{{ item.crop_modifications.length }}</td>
@@ -102,9 +108,10 @@
 import {defineComponent, toRaw, ref} from 'vue';
 
 import ModelRunScatter from './ModelRunScatter.vue';
+import CalibrationSetSelect from './CalibrationSetSelect.vue';
 export default defineComponent({
   name: 'ListModelRuns',
-  components: {ModelRunScatter},
+  components: {ModelRunScatter, CalibrationSetSelect},
 
   data: function(){
         return {
@@ -187,6 +194,13 @@ export default defineComponent({
 
 
   computed: {
+    table_headers: function(){
+      if (!this.$store.getters.has_multiple_calibration_sets){
+        return this.headers;
+      }
+      // add the reference year column after the run name when the area has more than one
+      return [this.headers[0], {title: 'Reference Year', key: 'calibration_set'}, ...this.headers.slice(1)];
+    },
     model_runs: function(){ // handles filtering the list of model runs - as currently written, "all runs" overrides the others
       let all_runs = Object.values(toRaw(this.$store.getters.current_model_area.model_runs));
 
@@ -203,7 +217,7 @@ export default defineComponent({
       if (this.listing_types.indexOf('system') !== -1){
         search_user_ids.push(system_user_id)  // this is a terrible way to handle this, but there's not another decent way right now
       }else if(this.listing_types.indexOf('base') !== -1) {  // if they want to see the base run - run as else because the system check will pick it up anyway. Don't double up
-        selected_runs.push(toRaw(this.$store.getters.current_model_area.base_model_run))
+        selected_runs.push(...Object.values(toRaw(this.$store.getters.current_model_area.base_model_runs)))  // every reference year's base run
       }
 
       // if they want to see their own runs
