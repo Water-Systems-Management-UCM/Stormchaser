@@ -9,6 +9,7 @@
             v-if="$store.getters.current_model_area.preferences.create_or_modify_model_runs">
 
           <h2>Create multiple runs</h2>
+          <CalibrationSetSelect v-if="$store.getters.has_multiple_calibration_sets" style="padding-bottom: 10px"></CalibrationSetSelect>
           <v-card>
             Region Modifications
             <v-row no-gutters style="width: 90%; margin: auto">
@@ -318,8 +319,10 @@ import NotificationSnackbar from './NotificationSnackbar.vue';
 import "leaflet/dist/leaflet.css"
 import { LMap, LTileLayer,LGeoJson, LControl } from "@vue-leaflet/vue-leaflet";
 import { get_term_for_locale } from '../store/terms.js'
+import CalibrationSetSelect from './CalibrationSetSelect.vue';
 export default defineComponent({
   components: {
+    CalibrationSetSelect,
     NotificationSnackbar,
     RegionCard,
     CropCard,
@@ -953,7 +956,7 @@ export default defineComponent({
                               "description": ${JSON.stringify(description)},
                               "ready": true,
                               "organization": ${this.$store.getters.current_model_area.organization_id},
-                              "calibration_set": ${this.$store.getters.current_model_area.calibration_data[0].id},
+                              "calibration_set": ${this.$store.getters.current_model_area.selected_calibration_set_id},
                               "rainfall_set": ${JSON.stringify(rainfall_set_id)},
                               "region_modifications": ${JSON.stringify(scaled_down_regions)},
                               "crop_modifications": ${JSON.stringify(scaled_down_crops)}

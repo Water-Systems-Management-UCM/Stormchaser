@@ -16,6 +16,9 @@
             class="sc_edit_icon"
             @click="start_editing_element('model_run_name')">mdi-pencil</v-icon></h2>
     </v-row>
+    <v-row v-if="$store.getters.has_multiple_calibration_sets">
+      <p class="sc_reference_year">Reference year: {{ $store.getters.calibration_set_label(waterspout_data.calibration_set) }}</p>
+    </v-row>
     <v-row>
     <v-btn-toggle v-model="button_toggle_not_used">
       <v-btn
@@ -344,7 +347,9 @@ export default defineComponent({
           // Get the model run - it will automatically update the model run to get the results if they're missing
           // after luch start from here look into id missing
           vm.$store.dispatch('get_model_run_with_results', to.params.id)
-                        .then(function(model_run){
+                        .then(async function(model_run){
+                          // compare the run to the base case for its own reference year, so switch to that year first
+                          await vm.$store.dispatch('select_calibration_set', model_run.calibration_set);
                           vm.waterspout_data = model_run;
                           vm.is_loading = model_run.running;
                         });
